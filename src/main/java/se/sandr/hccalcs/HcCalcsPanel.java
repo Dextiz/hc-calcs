@@ -52,6 +52,7 @@ import se.sandr.hccalcs.RecipeCatalog.Recipe;
 import se.sandr.hccalcs.RunecraftRecipes.EssencePouch;
 import se.sandr.hccalcs.RunecraftRecipes.PouchLoad;
 import se.sandr.hccalcs.TrainingCalculator.Amulet;
+import se.sandr.hccalcs.TrainingCalculator.ElementalStaff;
 import se.sandr.hccalcs.TrainingCalculator.Goal;
 import se.sandr.hccalcs.TrainingCalculator.Kitchen;
 import se.sandr.hccalcs.TrainingCalculator.Result;
@@ -63,6 +64,7 @@ final class HcCalcsPanel extends PluginPanel
     private static final String CONFIG_GROUP = "hccalcs";
     private static final String SEEN_INTRO = "seenIntroVersion";
     private static final String ALL = "All categories";
+    private static final String PLANKS = "Compare planks";
     private static final DateTimeFormatter PRICE_TIME =
         DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter VOLUME_DATE = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
@@ -88,6 +90,8 @@ final class HcCalcsPanel extends PluginPanel
     private final JCheckBox goggles = new JCheckBox("Prescription goggles");
     private final JComboBox<Kitchen> kitchen = new JComboBox<>(Kitchen.values());
     private final JCheckBox gauntlets = new JCheckBox("Cooking gauntlets");
+    private final JComboBox<ElementalStaff> elementalStaff = new JComboBox<>(ElementalStaff.values());
+    private final JCheckBox phials = new JCheckBox("Phials (5 GP per clay)");
     private final JSpinner essencePerAltarUse = new JSpinner(new SpinnerNumberModel(
         RunecraftRecipes.DEFAULT_ESSENCE_PER_USE, 1, 28, 1));
     private final JSpinner runsPerHour = new JSpinner(new SpinnerNumberModel(50.0, 0.1, 3600.0, 1.0));
@@ -99,7 +103,9 @@ final class HcCalcsPanel extends PluginPanel
     private final JPanel runecraftPace = new JPanel(new GridLayout(0, 1, 0, 3));
     private final JPanel herbloreOptions = new JPanel();
     private final JPanel cookingOptions = new JPanel();
+    private final JPanel magicOptions = new JPanel(new GridLayout(0, 1, 0, 3));
     private final JPanel runecraftOptions = new JPanel();
+    private final JButton teleportTablets = new JButton("Teleport tablets → Magic");
     private final JButton refresh = new JButton("Prices");
     private final JToggleButton setupButton = new JToggleButton("Setup");
     private final JToggleButton detailsButton = new JToggleButton("Details");
@@ -207,6 +213,9 @@ final class HcCalcsPanel extends PluginPanel
         cookingOptions.add(labeled("Cooking method", kitchen));
         cookingOptions.add(gauntlets);
         addLeft(trainingControls, cookingOptions);
+        magicOptions.add(labeled("Elemental staff", elementalStaff));
+        magicOptions.add(phials);
+        addLeft(trainingControls, magicOptions);
         runecraftOptions.setLayout(new BoxLayout(runecraftOptions, BoxLayout.Y_AXIS));
         essencePerAltarUse.setToolTipText("Loose essence slots before packing pouches. Each pouch takes one slot.");
         addLeft(runecraftOptions, labeled("Base essence slots", essencePerAltarUse));
@@ -246,8 +255,9 @@ final class HcCalcsPanel extends PluginPanel
         results.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         XpResults.Cell resultCell = new XpResults.Cell();
         results.setCellRenderer((list, row, index, selected, focused) -> resultCell.render(list, row.recipe.name,
-            "Lvl " + row.recipe.level + "  ·  " + fmt(row.recipe.xp)
-                + (row.recipe.range == null ? " XP" : " XP/cook"),
+            row.recipe.plankComparison ? fmt(row.recipe.xp) + " XP/plank"
+                : "Lvl " + row.recipe.level + "  ·  " + fmt(row.recipe.xp)
+                    + (row.recipe.boltEnchant ? " XP/cast" : row.recipe.range == null ? " XP" : " XP/cook"),
             -row.result.gpPerXp, row.recipe == bestRecipe, selected, focused));
         JScrollPane scroll = new JScrollPane(results, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
             JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -270,6 +280,12 @@ final class HcCalcsPanel extends PluginPanel
         addLeft(trainingResults, runecraftOptions);
         addLeft(trainingResults, details);
         addLeft(trainingResults, sell);
+        teleportTablets.addActionListener(event ->
+        {
+            skill.setSelectedItem(Skill.MAGIC);
+            category.setSelectedItem("Teleport tablets");
+        });
+        addLeft(trainingResults, teleportTablets);
         addLeft(utilities);
 
         String selected = config.getConfiguration(CONFIG_GROUP, "calculator");
@@ -297,6 +313,8 @@ final class HcCalcsPanel extends PluginPanel
         goggles.addActionListener(event -> changed("goggles", goggles.isSelected()));
         kitchen.addActionListener(event -> changed("kitchen", kitchen.getSelectedItem()));
         gauntlets.addActionListener(event -> changed("gauntlets", gauntlets.isSelected()));
+        elementalStaff.addActionListener(event -> changed("staff", elementalStaff.getSelectedItem()));
+        phials.addActionListener(event -> changed("phials", phials.isSelected()));
         essencePerAltarUse.addChangeListener(event -> changed("essencePerUse", essencePerAltarUse.getValue()));
         runsPerHour.addChangeListener(event -> rememberRunecraftPace("runsPerHour", runsPerHour.getValue()));
         essencePerRun.addChangeListener(event -> rememberRunecraftPace("essencePerRun", essencePerRun.getValue()));
@@ -467,6 +485,10 @@ final class HcCalcsPanel extends PluginPanel
         gauntlets.setSelected(setting("gauntlets", boolean.class, false));
         herbloreOptions.setVisible(selectedSkill() == Skill.HERBLORE);
         cookingOptions.setVisible(selectedSkill() == Skill.COOKING);
+        magicOptions.setVisible(selectedSkill() == Skill.MAGIC);
+        teleportTablets.setVisible(selectedSkill() == Skill.CONSTRUCTION);
+        elementalStaff.setSelectedItem(setting("staff", ElementalStaff.class, ElementalStaff.NONE));
+        phials.setSelected(setting("phials", boolean.class, false));
         if (selectedSkill() == Skill.RUNECRAFT)
         {
             int batch = setting("essencePerUse", int.class, RunecraftRecipes.DEFAULT_ESSENCE_PER_USE);
@@ -525,7 +547,8 @@ final class HcCalcsPanel extends PluginPanel
     {
         int essencePerUse = selectedSkill() == Skill.RUNECRAFT ? runecraftLoad().loose : integer(essencePerAltarUse);
         return new Settings((Amulet) amulet.getSelectedItem(), goggles.isSelected(),
-            (Kitchen) kitchen.getSelectedItem(), gauntlets.isSelected(), essencePerUse);
+            (Kitchen) kitchen.getSelectedItem(), gauntlets.isSelected(), essencePerUse,
+            (ElementalStaff) elementalStaff.getSelectedItem(), phials.isSelected());
     }
 
     private PouchLoad runecraftLoad()
@@ -594,12 +617,16 @@ final class HcCalcsPanel extends PluginPanel
         Settings settings = trainingSettings();
         double xp = ((Number) minimumXp.getValue()).doubleValue();
         int tradeVolume = integer(minimumVolume);
+        Object selectedCategory = category.getSelectedItem();
+        phials.setVisible(!"Enchant bolts".equals(selectedCategory));
+        boolean comparingPlanks = PLANKS.equals(selectedCategory);
         List<Row> eligible = new ArrayList<>();
         for (Recipe recipe : catalog().rows)
         {
             boolean levelLocked = recipe.level > level || recipe.runecraft != null && recipe.runecraft.magicLevel > magic;
-            if ((onlyAvailable.isSelected() && levelLocked) || recipe.xp < xp ||
-                (!ALL.equals(category.getSelectedItem()) && !recipe.category.equals(category.getSelectedItem())))
+            if (recipe.plankComparison != comparingPlanks ||
+                (!comparingPlanks && ((onlyAvailable.isSelected() && levelLocked) || recipe.xp < xp)) ||
+                (!ALL.equals(selectedCategory) && !recipe.category.equals(selectedCategory)))
             {
                 continue;
             }
@@ -673,8 +700,11 @@ final class HcCalcsPanel extends PluginPanel
         {
             overview.append(Double.isFinite(result.success) ? fmt(100 * (1 - result.success)) + "% burn · " : "");
         }
-        StringBuilder summary = new StringBuilder("Buy ").append(gp(result.cost))
-            .append(" · Net sale ").append(gp(result.netSale)).append("\n");
+        StringBuilder summary = new StringBuilder("Buy ").append(gp(result.cost));
+        if (!result.outputs.isEmpty()) summary.append(" · Net sale ").append(gp(result.netSale));
+        summary.append("\n");
+        if (recipe.note != null) summary.append(recipe.note).append("\n");
+        if (recipe.tablet && phials.isSelected()) summary.append("Includes 5 GP for Phials.\n");
         if (runecraft)
         {
             summary.append(fmt(result.outputs.get(0).quantity())).append(" runes per essence\n");
@@ -688,16 +718,27 @@ final class HcCalcsPanel extends PluginPanel
             overview.append(signedGp(hourly.profit)).append("/h\n").append(fmt(hourly.xp)).append(" XP/h · ")
                 .append(fmt(hourly.runes)).append(" runes/h");
         }
+        else if (recipe.plankComparison)
+        {
+            overview.append("Buy ").append(gp(result.cost)).append("/plank");
+        }
+        else if (recipe.boltEnchant)
+        {
+            double profit = result.netSale - result.cost;
+            double bolts = result.outputs.get(0).quantity();
+            overview.append(signedGp(profit)).append("/cast · ").append(fmt(bolts)).append(" bolts\n")
+                .append(signedGp(profit / bolts)).append("/bolt");
+        }
         else
         {
-            overview.append(signedGp(result.netSale * result.success - result.cost)).append("/action");
+            overview.append(signedGp(result.netSale * result.success - result.cost)).append(recipe.tablet ? "/tablet" : "/action");
         }
         if (selectedSkill() == Skill.SMITHING && recipe.category.equals("Blast Furnace"))
         {
             summary.append("Excludes Blast Furnace fees.\n");
         }
         int target = progressInput.target();
-        if (target > 0)
+        if (target > 0 && !recipe.plankComparison)
         {
             SkillProgress progress = currentProgress();
             int magic = levels.getOrDefault(Skill.MAGIC, UtilityCalculator.DEFAULT_LEVEL);
@@ -705,7 +746,8 @@ final class HcCalcsPanel extends PluginPanel
             Goal plan = magicLocked ? null : TrainingCalculator.goal(recipe, result, trainingSettings(), progress.level, progress.xp, target);
             String unavailable = magicLocked ? "Requires " + recipe.runecraft.magicLevel + " Magic"
                 : recipe.level > progress.level ? "Requires level " + recipe.level : "Estimate unavailable";
-            String unit = runecraft ? "Essence" : recipe.range == null ? "Actions" : "Attempts";
+            String unit = runecraft ? "Essence" : recipe.boltEnchant ? "Casts" : recipe.tablet ? "Tablets"
+                : recipe.range == null ? "Actions" : "Attempts";
             goalResult.showEstimate(progress.level, target, plan, unit, unavailable);
         }
         else goalResult.setVisible(false);
@@ -724,7 +766,7 @@ final class HcCalcsPanel extends PluginPanel
                     .append(" · ").append(gp(market.buy(item.id()))).append(" each\n");
             }
         }
-        summary.append("\nOutputs\n");
+        if (!result.outputs.isEmpty()) summary.append("\nOutputs\n");
         boolean canEdit = false;
         for (Item item : result.outputs)
         {

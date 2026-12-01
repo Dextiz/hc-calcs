@@ -23,6 +23,7 @@ import okhttp3.ResponseBody;
 import se.sandr.hccalcs.RecipeCatalog.Recipe;
 import se.sandr.hccalcs.RunecraftRecipes.EssencePouch;
 import se.sandr.hccalcs.TrainingCalculator.Amulet;
+import se.sandr.hccalcs.TrainingCalculator.ElementalStaff;
 import se.sandr.hccalcs.TrainingCalculator.Goal;
 import se.sandr.hccalcs.TrainingCalculator.Kitchen;
 import se.sandr.hccalcs.TrainingCalculator.Result;
@@ -39,6 +40,9 @@ public final class CalculatorChecks
         require(recipes > 500, "Website recipe export");
 
         Instant now = Instant.parse("2026-11-25T12:00:00Z");
+        verifyConstruction(data.get("construction"), now);
+        verifyTeleportTablets(data.get("magic"), now);
+        verifyBoltEnchantments(data.get("magic"), now);
         MarketSnapshot prices = snapshot("{\"227\":{\"high\":100},\"249\":{\"high\":1000}," +
             "\"221\":{\"high\":200},\"21163\":{\"high\":10000},\"2428\":{\"low\":1600}," +
             "\"377\":{\"high\":200},\"379\":{\"low\":100}}", now);
@@ -111,6 +115,100 @@ public final class CalculatorChecks
         System.out.println("HCW Calcs checks passed for " + recipes + " training recipes");
         UtilityChecks.verify(args);
         verifyMarketRequests();
+    }
+
+    private static void verifyConstruction(RecipeCatalog catalog, Instant now)
+    {
+        require(catalog.rows.stream().filter(row -> row.plankComparison).count() == 7, "Seven plank comparisons");
+        require(catalog.rows.stream().filter(row -> !row.plankComparison).count() == 23, "Construction training methods");
+        MarketSnapshot prices = snapshot("{\"8778\":{\"high\":600},\"31432\":{\"high\":3400}," +
+            "\"4823\":{\"high\":100},\"1941\":{\"high\":20},\"31976\":{\"low\":2500}}", now);
+        Settings settings = new Settings(Amulet.NONE, false, Kitchen.RANGE, false);
+        Recipe plank = find(catalog, "Oak plank");
+        Result plankRate = TrainingCalculator.calculate(plank, catalog.taxExempt, settings, 33, prices, Map.of());
+        close(plankRate.gpPerXp, -10, "Oak plank price per XP");
+        require(TrainingCalculator.goal(plank, plankRate, settings, 33, 18_247, 34) == null, "Planks are just a comparison");
+
+        Recipe larder = find(catalog, "Oak larder");
+        Result build = TrainingCalculator.calculate(larder, catalog.taxExempt, settings, 33, prices, Map.of());
+        close(build.cost, 4800, "Oak larder input cost");
+        require(build.outputs.isEmpty() && build.netSale == 0, "Furniture has no resale");
+        Goal goal = TrainingCalculator.goal(larder, build, settings, 33, 18_247, 34);
+        require(goal.attempts == 5, "Larders needed to reach goal XP");
+        close(goal.net, 24_000, "Net Construction goal cost");
+
+        Recipe kit = find(catalog, "Camphor repair kit");
+        Result batch = TrainingCalculator.calculate(kit, catalog.taxExempt, settings, 66, prices, Map.of());
+        close(batch.cost, 7900, "Repair kit batch costs include paste and nails");
+        close(batch.netSale, 4900, "Two repair kits sold after tax");
+        Result override = TrainingCalculator.calculate(kit, catalog.taxExempt, settings, 66, prices, Map.of(31976, 5000L));
+        close(override.gpPerXp, 1900.0 / 255, "Repair kit sell override updates profit");
+    }
+
+    private static void verifyTeleportTablets(RecipeCatalog catalog, Instant now)
+    {
+        require(catalog.rows.stream().filter(row -> row.tablet).count() == 10, "Ten POH teleport tablets");
+        Recipe varrock = find(catalog, "Varrock teleport");
+        Recipe watchtower = find(catalog, "Watchtower teleport");
+        require(varrock.level == 25 && varrock.xp == 35 && varrock.note.contains("Oak lectern"), "Varrock requirements");
+        MarketSnapshot prices = snapshot("{\"1761\":{\"high\":150},\"563\":{\"high\":200}," +
+            "\"556\":{\"high\":5},\"554\":{\"high\":6},\"557\":{\"high\":5},\"8007\":{\"low\":500}," +
+            "\"8012\":{\"low\":700}}", now);
+        Settings full = new Settings(Amulet.NONE, false, Kitchen.RANGE, false);
+        Result base = TrainingCalculator.calculate(varrock, catalog.taxExempt, full, 26, prices, Map.of());
+        close(base.cost, 371, "Tablet cost includes soft clay and runes");
+        close(base.gpPerXp, 129.0 / 35, "Varrock tablets sell tax-free");
+        close(TrainingCalculator.calculate(watchtower, catalog.taxExempt, full, 58, prices, Map.of()).netSale,
+            686, "Watchtower tablets incur GE tax");
+        Settings equipped = new Settings(Amulet.NONE, false, Kitchen.RANGE, false, 28, ElementalStaff.SMOKE, true);
+        Result adjusted = TrainingCalculator.calculate(varrock, catalog.taxExempt, equipped, 26, prices, Map.of(8007, 300L));
+        close(adjusted.cost, 355, "Smoke staff replaces both runes and Phials adds 5 GP");
+        require(adjusted.inputs.size() == 2, "Staff runes are removed from bought inputs");
+        Goal goal = TrainingCalculator.goal(varrock, adjusted, equipped, 26, 8740, 27);
+        require(goal.attempts == 29, "Teleport tablet goal uses exact experience");
+        close(goal.net, 1595, "Tablet goal includes sell override");
+
+        long day = now.truncatedTo(ChronoUnit.DAYS).minus(1, ChronoUnit.DAYS).getEpochSecond();
+        MarketSnapshot volume = MarketSnapshot.read(new StringReader("{\"timestamp\":" + day +
+            ",\"data\":{\"1761\":{\"highPriceVolume\":30},\"563\":{\"highPriceVolume\":30}," +
+            "\"8007\":{\"lowPriceVolume\":30}}}"), now, true);
+        require(TrainingCalculator.meetsVolume(adjusted, varrock, volume, 30) &&
+            !TrainingCalculator.meetsVolume(base, varrock, volume, 30), "Volume ignores runes provided by a staff");
+    }
+
+    private static void verifyBoltEnchantments(RecipeCatalog catalog, Instant now)
+    {
+        require(catalog.rows.stream().filter(row -> row.boltEnchant).count() == 22, "All 22 bolt variants");
+        Recipe sapphire = find(catalog, "Sapphire bolts (e)");
+        require(sapphire.level == 7 && sapphire.xp == 17.5, "Sapphire Magic level and XP per cast");
+        Recipe ruby = find(catalog, "Ruby bolts (e)");
+        Recipe rubyDragon = find(catalog, "Ruby dragon bolts (e)");
+        Recipe diamondAscension = find(catalog, "Diamond ascension bolts (e)");
+        require(rubyDragon.level == ruby.level && rubyDragon.xp == ruby.xp && rubyDragon.outputs.get(0).id() == 21944,
+            "Dragon variants use the same spell with a separate GE item");
+        require(diamondAscension.level == 57 && diamondAscension.outputs.get(0).id() == 34696,
+            "Ascension enchantment uses the Diamond spell");
+
+        MarketSnapshot prices = snapshot("{\"9339\":{\"high\":100},\"9242\":{\"low\":180}," +
+            "\"564\":{\"high\":80},\"554\":{\"high\":3},\"565\":{\"high\":200}}", now);
+        Settings normal = new Settings(Amulet.NONE, false, Kitchen.RANGE, false);
+        Result base = TrainingCalculator.calculate(ruby, catalog.taxExempt, normal, 49, prices, Map.of());
+        close(base.cost, 1295, "Buys ten Ruby bolts and runes for one cast");
+        close(base.netSale, 1770, "Sells ten enchanted bolts at the per-item tax rate");
+        close(base.gpPerXp, 475.0 / 59, "Net profit divided by Magic XP per cast");
+
+        Settings staff = new Settings(Amulet.NONE, false, Kitchen.RANGE, false, 28, ElementalStaff.FIRE, true);
+        Result adjusted = TrainingCalculator.calculate(ruby, catalog.taxExempt, staff, 49, prices, Map.of(9242, 200L));
+        close(adjusted.cost, 1280, "Staff replaces fire runes without adding Phials");
+        close(adjusted.netSale, 1960, "Editable sale quote is taxed for each bolt");
+        Goal goal = TrainingCalculator.goal(ruby, adjusted, staff, 49, Experience.getXpForLevel(50) - 60, 50);
+        require(goal.attempts == 2, "Goal rounds up to full casts");
+        close(goal.net, -1360, "Goal profit covers every bolt enchanted");
+
+        Recipe jade = find(catalog, "Jade bolts (e)");
+        Result untradeable = TrainingCalculator.calculate(jade, catalog.taxExempt, normal, 14, prices, Map.of());
+        require(jade.inputs.get(0).id() == null && jade.outputs.get(0).id() == null && Double.isNaN(untradeable.gpPerXp),
+            "Regular Jade bolts have XP but no GE profit");
     }
 
     private static void verifyRunecraft(RecipeCatalog catalog, Instant now)

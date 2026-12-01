@@ -36,6 +36,10 @@ final class RecipeCatalog
         double quantity;
         boolean amulet;
         boolean selfGatheredFree;
+        boolean plankComparison;
+        boolean tablet;
+        boolean boltEnchant;
+        String note;
         List<Item> inputs;
         List<Item> outputs;
         int[] range;

@@ -49,6 +49,28 @@ final class TrainingCalculator
         public String toString() { return label; }
     }
 
+    enum ElementalStaff
+    {
+        NONE("None"),
+        AIR("Air", 556), WATER("Water", 555), EARTH("Earth", 557), FIRE("Fire", 554),
+        MIST("Mist", 556, 555), DUST("Dust", 556, 557), SMOKE("Smoke", 556, 554),
+        MUD("Mud", 555, 557), STEAM("Steam", 555, 554), LAVA("Lava", 557, 554);
+
+        private final String label;
+        private final Set<Integer> runes;
+
+        ElementalStaff(String label, Integer... runes)
+        {
+            this.label = label;
+            this.runes = Set.of(runes);
+        }
+
+        boolean supplies(Integer itemId) { return itemId != null && runes.contains(itemId); }
+
+        @Override
+        public String toString() { return label; }
+    }
+
     static final class Settings
     {
         final Amulet amulet;
@@ -56,6 +78,8 @@ final class TrainingCalculator
         final Kitchen kitchen;
         final boolean gauntlets;
         final int essencePerAltarUse;
+        final ElementalStaff staff;
+        final boolean phials;
 
         Settings(Amulet amulet, boolean goggles, Kitchen kitchen, boolean gauntlets)
         {
@@ -64,11 +88,19 @@ final class TrainingCalculator
 
         Settings(Amulet amulet, boolean goggles, Kitchen kitchen, boolean gauntlets, int essencePerAltarUse)
         {
+            this(amulet, goggles, kitchen, gauntlets, essencePerAltarUse, ElementalStaff.NONE, false);
+        }
+
+        Settings(Amulet amulet, boolean goggles, Kitchen kitchen, boolean gauntlets, int essencePerAltarUse,
+            ElementalStaff staff, boolean phials)
+        {
             this.amulet = amulet;
             this.goggles = goggles;
             this.kitchen = kitchen;
             this.gauntlets = gauntlets;
             this.essencePerAltarUse = essencePerAltarUse;
+            this.staff = staff;
+            this.phials = phials;
         }
     }
 
@@ -127,9 +159,13 @@ final class TrainingCalculator
         MarketSnapshot market, Map<Integer, Long> sellOverrides)
     {
         List<Item> inputs = new ArrayList<>();
-        double cost = 0;
+        double cost = recipe.tablet && settings.phials ? 5 : 0;
         for (Item item : recipe.inputs)
         {
+            if ((recipe.tablet || recipe.boltEnchant) && settings.staff.supplies(item.id()))
+            {
+                continue;
+            }
             double count = item.quantity() * (item.goggles() && settings.goggles ? 0.9 : 1);
             inputs.add(new Item(item.id(), item.name(), count));
             if (item.id() != null || !recipe.selfGatheredFree)
@@ -210,7 +246,7 @@ final class TrainingCalculator
 
     static Goal goal(Recipe recipe, Result result, Settings settings, Integer level, Integer currentXp, int target)
     {
-        if (level == null || target <= level || level < recipe.level || recipe.xp <= 0)
+        if (recipe.plankComparison || level == null || target <= level || level < recipe.level || recipe.xp <= 0)
         {
             return null;
         }

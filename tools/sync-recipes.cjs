@@ -44,6 +44,9 @@ const fletching = readInline("fletching.html", "const recipesByCategory", "const
   "({recipesByCategory, taxExempt: [...taxExempt]})");
 const cooking = readInline("cooking.html", "const recipes = ", "const numberFormat",
   "({recipes, taxExempt: [...taxExempt]})");
+const construction = readInline("construction.js", "const planks", "const number",
+  "({planks, materials, methods: [...furniture, ...homes, ...repairKits]})");
+const magic = readInline("magic.js", "const oak", "const $", "({materials, tablets, boltEnchantments})");
 
 const catalog = {
   herblore: training("herblore", readJs("herblore-data.js", "herbloreSkill")),
@@ -60,11 +63,44 @@ const catalog = {
   fletching: training("fletching", fletching),
   smithing: training("smithing", production.smithing),
   crafting: training("crafting", production.crafting),
+  construction: {
+    taxExempt: [],
+    rows: [
+      ...construction.planks.map(([id, name, xp, reference]) => ({
+        level: 1, name, category: "Compare planks", xp, plankComparison: true,
+        note: "Reference: " + reference + ". Uses the plank price alone.",
+        inputs: [prices([id, name])], outputs: [],
+      })),
+      ...construction.methods.map(({ category, level, id, name, xp, output, inputs, note }) => ({
+        level, name, xp, category: { furniture: "POH furniture", homes: "Mahogany Homes", kits: "Sailing repair kits" }[category],
+        inputs: inputs.map(([id, quantity]) => prices([id, construction.materials.get(id), quantity])),
+        outputs: id ? [prices([id, name, output])] : [],
+        note: note ?? (inputs.some(([id]) => id === 1539) ? "Uses the minimum number of nails. Some may bend." : undefined),
+      })),
+    ],
+  },
+  magic: {
+    taxExempt: magic.tablets.filter(row => !row[7]).map(([id]) => id),
+    rows: [
+      ...magic.tablets.map(([id, name, level, xp, lectern, runes, requirement]) => ({
+        level, name, xp, category: "Teleport tablets", tablet: true,
+        note: [lectern, requirement].filter(Boolean).join("\n"),
+        inputs: Object.entries({ clay: 1, ...runes }).map(([rune, quantity]) => prices([...magic.materials[rune], quantity])),
+        outputs: [prices([id, name])],
+      })),
+      ...magic.boltEnchantments.map(({ id, name, level, xp, count, notes, inputs }) => ({
+        level, name, xp, category: "Enchant bolts", boltEnchant: true,
+        note: notes[0],
+        inputs: inputs.map(({ id, name, quantity }) => prices([id, name, quantity])),
+        outputs: [prices([id, name, count])],
+      })),
+    ],
+  },
 };
 
 for (const [skill, { rows }] of Object.entries(catalog)) {
   if (!rows.length || rows.some(row => !row.name || !Number.isInteger(row.level) ||
-      !Number.isFinite(row.xp) || !row.inputs.length || !row.outputs.length ||
+      !row.category || !Number.isFinite(row.xp) || !row.inputs.length || (skill !== "construction" && !row.outputs.length) ||
       [...row.inputs, ...row.outputs].some(item => !item.name || !Number.isFinite(item.quantity)))) {
     throw new Error("Unexpected " + skill + " recipe data");
   }
