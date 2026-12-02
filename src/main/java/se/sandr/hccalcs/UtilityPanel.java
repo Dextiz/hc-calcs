@@ -300,6 +300,8 @@ final class UtilityPanel extends JPanel
                 spinner.addChangeListener(event -> changed(field, spinner.getValue()));
                 if (field.id.equals("magic"))
                     spinner.setToolTipText("0 uses your game level, or level 99 if unavailable.");
+                if (field.id.equals("volume"))
+                    spinner.setToolTipText("Minimum HCW buys per ingredient and sells per output. Set to 0 to show all volumes.");
                 if (field.id.equals("minXp"))
                 {
                     spinner.setToolTipText("0 shows all XP amounts.");

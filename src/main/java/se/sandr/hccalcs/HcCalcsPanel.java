@@ -92,7 +92,8 @@ final class HcCalcsPanel extends PluginPanel
     private final JComboBox<String> sort = new JComboBox<>(new String[]{"Level", "Best GP/XP", "Highest XP/action"});
     private final JCheckBox onlyAvailable = new JCheckBox("Only show recipes I can use");
     private final JSpinner minimumXp = new JSpinner(new SpinnerNumberModel(0.0, 0.0, 100000.0, 1.0));
-    private final JSpinner minimumVolume = new JSpinner(new SpinnerNumberModel(0, 0, Integer.MAX_VALUE, 100));
+    private final JSpinner minimumVolume = new JSpinner(new SpinnerNumberModel(
+        MarketSnapshot.DEFAULT_MIN_TRADE_VOLUME, 0, Integer.MAX_VALUE, 100));
     private final JComboBox<Amulet> amulet = new JComboBox<>(Amulet.values());
     private final JCheckBox goggles = new JCheckBox("Prescription goggles");
     private final JComboBox<Kitchen> kitchen = new JComboBox<>(Kitchen.values());
@@ -212,7 +213,7 @@ final class HcCalcsPanel extends PluginPanel
         addLeft(trainingControls, labeled("Sort by", sort));
         addLeft(trainingControls, onlyAvailable);
         addLeft(trainingControls, labeled("Min. 24h volume", minimumVolume));
-        minimumVolume.setToolTipText("Minimum HCW buys for every ingredient and sells for every output.");
+        minimumVolume.setToolTipText("Minimum HCW buys per ingredient and sells per output. Set to 0 to show all volumes.");
 
         herbloreOptions.setLayout(new GridLayout(0, 1, 0, 3));
         herbloreOptions.add(labeled("Amulet", amulet));
@@ -507,7 +508,7 @@ final class HcCalcsPanel extends PluginPanel
         sort.setSelectedIndex(Math.max(0, Math.min(sort.getItemCount() - 1, setting("sort", int.class, 1))));
         onlyAvailable.setSelected(setting("availableOnly", boolean.class, true));
         minimumXp.setValue(setting("minXp", double.class, 0.0));
-        minimumVolume.setValue(setting("minVolume", int.class, 0));
+        minimumVolume.setValue(setting("minVolume", int.class, MarketSnapshot.DEFAULT_MIN_TRADE_VOLUME));
         amulet.setSelectedItem(setting("amulet", Amulet.class, Amulet.NONE));
         goggles.setSelected(setting("goggles", boolean.class, false));
         kitchen.setSelectedItem(setting("kitchen", Kitchen.class, Kitchen.RANGE));
@@ -634,8 +635,13 @@ final class HcCalcsPanel extends PluginPanel
             String notice = "";
             if (selectedUtility() instanceof AlchemyCalculator && catalogueFailed)
                 notice = catalogue.isEmpty() ? "Item catalogue unavailable" : "Using last item catalogue";
-            else if (utilities.needsVolume() && volumeFailed)
-                notice = volume == MarketSnapshot.EMPTY ? "HCW volume unavailable" : "Using last HCW volume";
+            else if (utilities.needsVolume())
+            {
+                if (volumeFailed)
+                    notice = volume == MarketSnapshot.EMPTY ? "HCW volume unavailable" : "Using last HCW volume";
+                else if (volume == MarketSnapshot.EMPTY && selectedUtility().hasTrainingProgress())
+                    notice = "Waiting for HCW volume";
+            }
             utilities.setNotice(notice);
             return;
         }

@@ -87,9 +87,11 @@ public final class CalculatorChecks
 
         long day = Instant.parse("2026-11-24T00:00:00Z").getEpochSecond();
         MarketSnapshot volume = MarketSnapshot.read(new StringReader("{\"timestamp\":" + day +
-            ",\"data\":{\"377\":{\"highPriceVolume\":20},\"379\":{\"lowPriceVolume\":12}}}"), now, true);
-        require(TrainingCalculator.meetsVolume(burn, lobster, volume, 12), "Threshold uses buys and sells");
-        require(!TrainingCalculator.meetsVolume(burn, lobster, volume, 13), "Sell volume below threshold");
+            ",\"data\":{\"377\":{\"highPriceVolume\":120},\"379\":{\"lowPriceVolume\":100}}}"), now, true);
+        require(TrainingCalculator.meetsVolume(burn, lobster, volume, MarketSnapshot.DEFAULT_MIN_TRADE_VOLUME),
+            "The default accepts 100 trades and uses the buy and sell sides");
+        require(!TrainingCalculator.meetsVolume(burn, lobster, volume, 101), "Sell volume below threshold");
+        require(TrainingCalculator.meetsVolume(burn, lobster, MarketSnapshot.EMPTY, 0), "0 disables the volume filter");
         try
         {
             MarketSnapshot.read(new StringReader("{\"timestamp\":" + (day + 86400) + ",\"data\":{}}"), now, true);

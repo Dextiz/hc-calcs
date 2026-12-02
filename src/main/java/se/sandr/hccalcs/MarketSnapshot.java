@@ -10,6 +10,7 @@ import java.util.Map;
 
 final class MarketSnapshot
 {
+    static final int DEFAULT_MIN_TRADE_VOLUME = 100;
     private static final long DAY_SECONDS = 86_400;
     static final MarketSnapshot EMPTY = new MarketSnapshot(Map.of(), Instant.EPOCH);
 

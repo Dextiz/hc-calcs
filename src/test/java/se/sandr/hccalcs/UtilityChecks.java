@@ -57,7 +57,7 @@ final class UtilityChecks
         MarketSnapshot prices = MarketSnapshot.read(new StringReader(quotes), now, false);
         MarketSnapshot volume = MarketSnapshot.read(new StringReader("{\"timestamp\":" + day + ",\"data\":{" +
             "\"1\":{\"highPriceVolume\":100,\"lowPriceVolume\":0},\"2\":{\"highPriceVolume\":99,\"lowPriceVolume\":1}," +
-            "\"3\":{\"highPriceVolume\":120,\"lowPriceVolume\":1}}}"), now, true);
+            "\"3\":{\"highPriceVolume\":120,\"lowPriceVolume\":1},\"4\":{\"lowPriceVolume\":100}}}"), now, true);
         List<AlchemyCalculator.AlchItem> items = AlchemyCalculator.readItems(new StringReader("[" +
             "{\"id\":1,\"name\":\"Tradeable\",\"highalch\":700,\"members\":false,\"limit\":80}," +
             "{\"id\":2,\"name\":\"Too thin\",\"highalch\":300,\"members\":false}," +
@@ -65,19 +65,38 @@ final class UtilityChecks
         Market market = new Market(prices, volume, Map.of(), items);
 
         UtilityCalculator prayer = calculators.get("prayer");
-        Values heads = settings(prayer, Map.of("method", "ensouled"), Map.of(Skill.MAGIC, 41, Skill.PRAYER, 55), Map.of());
+        UtilityCalculator farming = calculators.get("farming");
+        for (UtilityCalculator calculator : List.of(prayer, farming))
+        {
+            Values defaults = settings(calculator, Map.of(), Map.of(), Map.of());
+            require(defaults.integer("volume") == 100 && calculator.volumeNeeded(defaults),
+                calculator.title + " defaults to 100 trades per day");
+            List<RecipeCatalog.Item> inputs = List.of(UtilityCalculator.item(1, "Ingredient", 1));
+            List<RecipeCatalog.Item> outputs = List.of(UtilityCalculator.item(4, "Output", 1));
+            require(calculator.trainingAllowed(defaults, market, 1, 1, inputs, outputs),
+                "Buy and sell volumes at 100 pass");
+            require(!calculator.trainingAllowed(defaults, market, 1, 1,
+                List.of(UtilityCalculator.item(2, "Low-volume ingredient", 1)), outputs),
+                "99 buys fail at the default");
+            require(!calculator.trainingAllowed(defaults, market, 1, 1, inputs,
+                List.of(UtilityCalculator.item(3, "Low-volume output", 1))),
+                "Low-volume sells fail even if the item has enough buys");
+            UtilityCalculator.Field field = calculator.fields.stream().filter(f -> f.id.equals("volume")).findFirst().orElseThrow();
+            require(field.parse("0").equals(0) && field.parse("250").equals(250), "Saved opt-outs and limits persist");
+        }
+        Values heads = settings(prayer, Map.of("method", "ensouled", "volume", 0), Map.of(Skill.MAGIC, 41, Skill.PRAYER, 55), Map.of());
         List<Row> unlocked = prayer.calculate(heads, market);
         require(unlocked.size() == 14, "Magic 41 unlocks Basic and Adept heads");
-        Values assumedMagic = settings(prayer, Map.of("method", "ensouled"), Map.of(Skill.PRAYER, 55), Map.of());
+        Values assumedMagic = settings(prayer, Map.of("method", "ensouled", "volume", 0), Map.of(Skill.PRAYER, 55), Map.of());
         require(prayer.calculate(assumedMagic, market).size() == 23, "Missing Magic defaults to 99");
-        Values manualMagic = settings(prayer, Map.of("method", "ensouled", "magic", 16),
+        Values manualMagic = settings(prayer, Map.of("method", "ensouled", "magic", 16, "volume", 0),
             Map.of(Skill.MAGIC, 99), Map.of());
         require(prayer.calculate(manualMagic, market).size() == 7, "A manual level takes priority over the game level");
         close(find(unlocked, "Ensouled dog head").cost, 1340, "Adept reanimation rune cost");
         close(find(unlocked, "Ensouled dog head").gpPerXp, 1340.0 / 520, "Prayer displays cost per XP");
         heads.input.put("minXp", 810.0);
         require(prayer.calculate(heads, market).stream().allMatch(row -> row.xp >= 810), "Prayer minimum XP");
-        Values sunfire = settings(prayer, Map.of("method", "sunfire", "goal", 60),
+        Values sunfire = settings(prayer, Map.of("method", "sunfire", "goal", 60, "volume", 0),
             Map.of(Skill.PRAYER, 59), Map.of(Skill.PRAYER, Experience.getXpForLevel(60) - 5000));
         Row dragon = find(prayer.calculate(sunfire, market), "Dragon bones");
         close(dragon.xp, 348, "Sunfire XP");
@@ -88,11 +107,10 @@ final class UtilityChecks
         close(find(prayer.calculate(exactPrayer, market), "Dragon bones").goal.net, 48_090,
             "Exact Prayer XP overrides level and determines the goal cost");
 
-        UtilityCalculator farming = calculators.get("farming");
         Map<String, Object> farmOptions = Map.ofEntries(Map.entry("patches", 6), Map.entry("hosidius", true),
             Map.entry("weiss", true), Map.entry("kandarin", "17"), Map.entry("kourend", true), Map.entry("anima", "attas"),
             Map.entry("secateurs", true), Map.entry("cape", true), Map.entry("resurrect", true), Map.entry("bucket", true),
-            Map.entry("sell", "unfinished"), Map.entry("protection", true));
+            Map.entry("sell", "unfinished"), Map.entry("protection", true), Map.entry("volume", 0));
         Values farm = settings(farming, farmOptions, Map.of(Skill.FARMING, 75, Skill.MAGIC, 85), Map.of());
         List<Row> crops = farming.calculate(farm, market);
         Row ranarr = find(crops, "Ranarr"), cabbage = find(crops, "Cabbage");
@@ -105,8 +123,8 @@ final class UtilityChecks
             ranarr.outputs.get(0).quantity(), "Exact Farming XP controls unlocks and harvest yield");
         close(cabbage.outputs.get(0).quantity(), 22.26086956521739, "Average allotment harvest");
         close(cabbage.cost, 380, "Allotment protection and bottomless compost");
-        Values assumedFarm = settings(farming, Map.of("resurrect", true), Map.of(), Map.of());
-        Values maxedFarm = settings(farming, Map.of("resurrect", true), Map.of(Skill.FARMING, 99, Skill.MAGIC, 99), Map.of());
+        Values assumedFarm = settings(farming, Map.of("resurrect", true, "volume", 0), Map.of(), Map.of());
+        Values maxedFarm = settings(farming, Map.of("resurrect", true, "volume", 0), Map.of(Skill.FARMING, 99, Skill.MAGIC, 99), Map.of());
         close(find(farming.calculate(assumedFarm, market), "Ranarr").outputs.get(0).quantity(),
             find(farming.calculate(maxedFarm, market), "Ranarr").outputs.get(0).quantity(), "Farming and resurrection default to 99");
         close(ranarr.gpPerXp, (1006.6044992154586 - 17846.15039481387) / ranarr.xp, "Profitable Farming has negative GP/XP");

@@ -117,7 +117,7 @@ abstract class UtilityCalculator
         flag("only", "Only show unlocked", true);
         number("goal", "", 0, 0, Experience.MAX_REAL_LEVEL);
         xpFilter();
-        number("volume", "Min. 24h volume", 0, 0, Integer.MAX_VALUE);
+        number("volume", "Min. 24h volume", MarketSnapshot.DEFAULT_MIN_TRADE_VOLUME, 0, Integer.MAX_VALUE);
         choice("sort", "Sort by", BEST_GP_XP, TRAINING_SORTS);
     }
 
