@@ -17,9 +17,54 @@ final class XpResults
     static final String RATE_HINT = "Net GP per XP. Positive means profit. Negative means cost.";
     static final int ROW_HEIGHT = 39;
     static final int LIST_HEIGHT = ROW_HEIGHT * 6 + 2;
+    static final int HOURLY_ROW_HEIGHT = 53;
     static final Color GOLD = new Color(241, 199, 104);
     private static final Color PROFIT = new Color(151, 225, 165);
     private static final Color COST = new Color(255, 159, 162);
+    private static final Color HOURLY = new Color(174, 202, 226);
+
+    static final class HourlyEstimate
+    {
+        final double xp;
+        final double buyCost;
+        final double profit;
+        final String basis;
+
+        HourlyEstimate(double xp, double buyCost, double profit, String basis)
+        {
+            this.xp = xp;
+            this.buyCost = buyCost;
+            this.profit = profit;
+            this.basis = basis;
+        }
+    }
+
+    private static String compactXp(double xp)
+    {
+        if (xp >= 1_000_000) return UtilityCalculator.fmt(xp / 1_000_000) + "m";
+        if (xp >= 1_000) return UtilityCalculator.fmt(xp / 1_000) + "k";
+        return UtilityCalculator.fmt(xp);
+    }
+
+    private static String hourlyTooltip(String description, HourlyEstimate estimate)
+    {
+        String netLabel = !Double.isFinite(estimate.profit) ? "Net/h"
+            : estimate.profit > 0 ? "Profit/h" : "Net cost/h";
+        return "<html>" + tooltipText(description)
+            + "<br>Buy cost/h · " + tooltipGp(estimate.buyCost)
+            + "<br>" + netLabel + " · " + tooltipGp(Math.abs(estimate.profit))
+            + "<br>" + tooltipText(estimate.basis) + "</html>";
+    }
+
+    private static String tooltipGp(double value)
+    {
+        return Double.isFinite(value) ? tooltipText(UtilityCalculator.gp(value)) : "—";
+    }
+
+    private static String tooltipText(String text)
+    {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
 
     private XpResults() { }
 
@@ -50,6 +95,7 @@ final class XpResults
         private final JLabel name = new JLabel();
         private final JLabel subtitle = new JLabel();
         private final JLabel value = new JLabel("", SwingConstants.RIGHT);
+        private final JLabel hourlyLine = new JLabel();
 
         Cell()
         {
@@ -59,17 +105,31 @@ final class XpResults
             name.putClientProperty("html.disable", true);
             subtitle.putClientProperty("html.disable", true);
             description.add(name, BorderLayout.NORTH);
-            description.add(subtitle, BorderLayout.SOUTH);
+            JPanel lines = new JPanel(new BorderLayout());
+            lines.setOpaque(false);
+            lines.add(subtitle, BorderLayout.NORTH);
+            lines.add(hourlyLine, BorderLayout.SOUTH);
+            description.add(lines, BorderLayout.SOUTH);
             value.setFont(value.getFont().deriveFont(Font.BOLD));
+            hourlyLine.setForeground(HOURLY);
             add(description, BorderLayout.CENTER);
             add(value, BorderLayout.EAST);
         }
 
         Cell render(JList<?> list, String title, String meta, Double gpPerXp, boolean best, boolean selected, boolean focused)
         {
+            return render(list, title, meta, gpPerXp, best, selected, focused, null);
+        }
+
+        Cell render(JList<?> list, String title, String meta, Double gpPerXp, boolean best, boolean selected, boolean focused,
+            HourlyEstimate hourly)
+        {
+            String xpHour = hourly == null ? null : compactXp(hourly.xp);
             name.setText(title);
             subtitle.setText(best ? "Best · " + meta : meta);
             subtitle.setVisible(!meta.isEmpty());
+            hourlyLine.setText(xpHour == null ? "" : "Avg. XP/h " + xpHour);
+            hourlyLine.setVisible(xpHour != null);
             value.setText(gpPerXp == null ? "" : rate(gpPerXp));
             value.setVisible(gpPerXp != null);
             setBackground(selected ? list.getSelectionBackground() : list.getBackground());
@@ -80,9 +140,10 @@ final class XpResults
             setBorder(BorderFactory.createCompoundBorder(focused ? UIManager.getBorder("List.focusCellHighlightBorder")
                 : BorderFactory.createEmptyBorder(1, 1, 1, 1), BorderFactory.createEmptyBorder(3, 4, 3, 4)));
             String description = title + (gpPerXp == null ? "" : " · " + rate(gpPerXp) + " " + RATE);
-            setToolTipText(description);
+            setToolTipText(hourly == null ? description : hourlyTooltip(description, hourly));
             getAccessibleContext().setAccessibleName((best ? "Best GP/XP · " : "")
-                + (meta.isEmpty() ? description : description + " · " + meta));
+                + (meta.isEmpty() ? description : description + " · " + meta)
+                + (xpHour == null ? "" : " · Estimated " + xpHour + " XP/h"));
             return this;
         }
     }

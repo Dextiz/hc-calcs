@@ -145,12 +145,14 @@ final class TrainingCalculator
     {
         final double xp;
         final double runes;
+        final double buyCost;
         final double profit;
 
-        RunecraftHourly(double xp, double runes, double profit)
+        RunecraftHourly(double xp, double runes, double buyCost, double profit)
         {
             this.xp = xp;
             this.runes = runes;
+            this.buyCost = buyCost;
             this.profit = profit;
         }
     }
@@ -233,9 +235,9 @@ final class TrainingCalculator
         int essencePerRun, double runsPerHour)
     {
         double essencePerHour = essencePerRun * runsPerHour;
-        double profitPerRun = result.netSale * essencePerRun - runecraftCost(result, essencePerUse, essencePerRun);
+        double buyCost = runecraftCost(result, essencePerUse, essencePerRun) * runsPerHour;
         return new RunecraftHourly(recipe.xp * essencePerHour, result.outputs.get(0).quantity() * essencePerHour,
-            profitPerRun * runsPerHour);
+            buyCost, result.netSale * essencePerHour - buyCost);
     }
 
     private static double runecraftCost(Result result, int essencePerUse, long essence)

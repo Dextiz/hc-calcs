@@ -243,6 +243,7 @@ public final class CalculatorChecks
             nature.runecraft.defaultEssencePerRun(25), nature.runecraft.defaultRunsPerHour);
         close(natureRate.xp, 12_375, "Estimated hourly XP uses essence per trip and trips per hour");
         close(natureRate.runes, 2_750, "Hourly runes include the level 91 multiplier");
+        close(natureRate.buyCost, 5_500, "Hourly buy cost includes all essence");
         close(natureRate.profit, 264_000, "Hourly revenue accounts for GE tax and buy costs");
 
         Recipe lava = find(catalog, "Lava rune");
@@ -254,6 +255,7 @@ public final class CalculatorChecks
         RunecraftHourly lavaRate = TrainingCalculator.runecraftHourly(lava, combined, 25, 40, 30.5);
         close(lavaRate.xp, 12_810, "Custom fractional runs per hour");
         close(lavaRate.runes, 1_220, "Custom essence per run");
+        close(lavaRate.buyCost, 41_175, "Hourly buy cost includes both altar uses on each trip");
         close(lavaRate.profit, -11_895, "Two altar uses billed per trip, including the partial use");
 
         Recipe blood = find(catalog, "Blood rune (Arceuus)");

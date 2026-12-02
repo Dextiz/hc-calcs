@@ -15,7 +15,7 @@ import net.runelite.client.util.ImageUtil;
 
 final class HcCalcsIntro extends JPanel
 {
-    static final String VERSION = "0.2.14";
+    static final String VERSION = "0.2.15";
     private static final int TEXT_WIDTH = 176;
     private final JButton open = new JButton("Open calculators");
 
@@ -54,9 +54,9 @@ final class HcCalcsIntro extends JPanel
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         notes.add(label);
         notes.add(Box.createVerticalStrut(8));
-        JLabel updates = copy("• Compare plank costs and Construction methods<br>"
-            + "• Make teleport tablets for Magic XP<br>"
-            + "• Compare bolt enchantment profits", false);
+        JLabel updates = copy("• Sort Magic, darts and Runecrafting by XP/h<br>"
+            + "• Hover a method to see its cost or profit per hour<br>"
+            + "• New calculator banner with the HCW Calcs mascot", false);
         updates.setAlignmentX(Component.LEFT_ALIGNMENT);
         notes.add(updates);
         addCentered(notes);

@@ -4,9 +4,12 @@ import static se.sandr.hccalcs.UtilityCalculator.fmt;
 import static se.sandr.hccalcs.UtilityCalculator.signedGp;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Image;
 import java.awt.Insets;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,10 +44,12 @@ import javax.swing.JToggleButton;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.Timer;
+import javax.swing.ToolTipManager;
 import net.runelite.api.Skill;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.SkillIconManager;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.util.ImageUtil;
 import okhttp3.Call;
 import se.sandr.hccalcs.AlchemyCalculator.AlchItem;
 import se.sandr.hccalcs.RecipeCatalog.Item;
@@ -58,6 +63,7 @@ import se.sandr.hccalcs.TrainingCalculator.Kitchen;
 import se.sandr.hccalcs.TrainingCalculator.Result;
 import se.sandr.hccalcs.TrainingCalculator.RunecraftHourly;
 import se.sandr.hccalcs.TrainingCalculator.Settings;
+import se.sandr.hccalcs.XpResults.HourlyEstimate;
 
 final class HcCalcsPanel extends PluginPanel
 {
@@ -65,6 +71,7 @@ final class HcCalcsPanel extends PluginPanel
     private static final String SEEN_INTRO = "seenIntroVersion";
     private static final String ALL = "All categories";
     private static final String PLANKS = "Compare planks";
+    private static final String XP_HOUR_SORT = "Highest XP/h";
     private static final DateTimeFormatter PRICE_TIME =
         DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter VOLUME_DATE = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC);
@@ -113,6 +120,7 @@ final class HcCalcsPanel extends PluginPanel
     private final JButton sell = new JButton("Edit sell price");
     private final DefaultListModel<Row> rows = new DefaultListModel<>();
     private final JList<Row> results = new JList<>(rows);
+    private final JScrollPane trainingScroll;
     private final JTextArea resultSummary = new JTextArea();
     private final GoalResult goalResult = new GoalResult();
     private final JTextArea details = new JTextArea();
@@ -154,6 +162,8 @@ final class HcCalcsPanel extends PluginPanel
         calculatorPanel.setLayout(new BoxLayout(calculatorPanel, BoxLayout.Y_AXIS));
         trainingControls.setLayout(new BoxLayout(trainingControls, BoxLayout.Y_AXIS));
         trainingResults.setLayout(new BoxLayout(trainingResults, BoxLayout.Y_AXIS));
+
+        addLeft(calculatorBanner());
 
         for (Skill item : HcCalcsPlugin.SKILLS) skill.addItem(item);
         extra.forEach(skill::addItem);
@@ -253,19 +263,21 @@ final class HcCalcsPanel extends PluginPanel
         addLeft(trainingResults);
         addLeft(trainingResults, XpResults.rateHeader());
         results.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        ToolTipManager.sharedInstance().registerComponent(results);
         XpResults.Cell resultCell = new XpResults.Cell();
         results.setCellRenderer((list, row, index, selected, focused) -> resultCell.render(list, row.recipe.name,
             row.recipe.plankComparison ? fmt(row.recipe.xp) + " XP/plank"
                 : "Lvl " + row.recipe.level + "  ·  " + fmt(row.recipe.xp)
                     + (row.recipe.boltEnchant ? " XP/cast" : row.recipe.range == null ? " XP" : " XP/cook"),
-            -row.result.gpPerXp, row.recipe == bestRecipe, selected, focused));
-        JScrollPane scroll = new JScrollPane(results, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+            -row.result.gpPerXp, row.recipe == bestRecipe && !XP_HOUR_SORT.equals(sort.getSelectedItem()),
+            selected, focused, row.hourly));
+        trainingScroll = new JScrollPane(results, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
             JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         results.setFixedCellHeight(XpResults.ROW_HEIGHT);
         results.setFixedCellWidth(165);
-        scroll.setPreferredSize(new Dimension(190, XpResults.LIST_HEIGHT));
-        scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, XpResults.LIST_HEIGHT));
-        addLeft(trainingResults, scroll);
+        trainingScroll.setPreferredSize(new Dimension(190, XpResults.LIST_HEIGHT));
+        trainingScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, XpResults.LIST_HEIGHT));
+        addLeft(trainingResults, trainingScroll);
         addLeft(trainingResults, goalResult);
         formatText(resultSummary);
         formatText(details);
@@ -305,7 +317,15 @@ final class HcCalcsPanel extends PluginPanel
             configureSelection();
         });
         category.addActionListener(event -> changed("category", category.getSelectedItem()));
-        sort.addActionListener(event -> changed("sort", sort.getSelectedIndex()));
+        sort.addActionListener(event ->
+        {
+            changed("sort", sort.getSelectedIndex());
+            if (!restoring && XP_HOUR_SORT.equals(sort.getSelectedItem()) && !rows.isEmpty())
+            {
+                results.setSelectedIndex(0);
+                results.ensureIndexIsVisible(0);
+            }
+        });
         onlyAvailable.addActionListener(event -> changed("availableOnly", onlyAvailable.isSelected()));
         minimumXp.addChangeListener(event -> changed("minXp", minimumXp.getValue()));
         minimumVolume.addChangeListener(event -> changed("minVolume", minimumVolume.getValue()));
@@ -323,7 +343,7 @@ final class HcCalcsPanel extends PluginPanel
             Row row = results.getSelectedValue();
             if (row == null || row.recipe.runecraft == null) return;
             config.unsetConfiguration(CONFIG_GROUP, runecraftPaceKey(row.recipe) + "essencePerRun");
-            showDetails();
+            renderRows();
         });
         resetRunecraftPace.addActionListener(event ->
         {
@@ -332,7 +352,7 @@ final class HcCalcsPanel extends PluginPanel
             String prefix = runecraftPaceKey(row.recipe);
             config.unsetConfiguration(CONFIG_GROUP, prefix + "runsPerHour");
             config.unsetConfiguration(CONFIG_GROUP, prefix + "essencePerRun");
-            showDetails();
+            renderRows();
         });
         results.addListSelectionListener(event -> showDetails());
         refresh.addActionListener(event -> fetchPrices(true));
@@ -384,6 +404,7 @@ final class HcCalcsPanel extends PluginPanel
     void dispose()
     {
         disposed = true;
+        ToolTipManager.sharedInstance().unregisterComponent(results);
         timer.stop();
         if (priceCall != null)
         {
@@ -475,6 +496,14 @@ final class HcCalcsPanel extends PluginPanel
         category.addItem(ALL);
         catalog().rows.stream().map(recipe -> recipe.category).distinct().forEach(category::addItem);
         category.setSelectedItem(setting("category", String.class, ALL));
+        sort.removeItem(XP_HOUR_SORT);
+        Skill selected = selectedSkill();
+        boolean hasHourlyRates = selected == Skill.MAGIC || selected == Skill.FLETCHING || selected == Skill.RUNECRAFT;
+        if (hasHourlyRates)
+        {
+            sort.addItem(XP_HOUR_SORT);
+        }
+        sort.setToolTipText(hasHourlyRates ? "XP/h uses estimated method pace. Methods without an estimate appear last." : null);
         sort.setSelectedIndex(Math.max(0, Math.min(sort.getItemCount() - 1, setting("sort", int.class, 1))));
         onlyAvailable.setSelected(setting("availableOnly", boolean.class, true));
         minimumXp.setValue(setting("minXp", double.class, 0.0));
@@ -633,7 +662,7 @@ final class HcCalcsPanel extends PluginPanel
             Result result = TrainingCalculator.calculate(recipe, catalog().taxExempt, settings, level, market, overrides);
             if (TrainingCalculator.meetsVolume(result, recipe, volume, tradeVolume))
             {
-                eligible.add(new Row(recipe, result));
+                eligible.add(new Row(recipe, result, hourlyEstimate(recipe, result, settings.essencePerAltarUse)));
             }
         }
         Comparator<Row> order = Comparator.comparingInt(row -> row.recipe.level);
@@ -646,7 +675,21 @@ final class HcCalcsPanel extends PluginPanel
         {
             order = Comparator.<Row>comparingDouble(row -> -row.recipe.xp).thenComparing(order);
         }
+        else if (XP_HOUR_SORT.equals(sort.getSelectedItem()))
+        {
+            order = Comparator.<Row>comparingDouble(row -> row.hourly == null ? Double.POSITIVE_INFINITY : -row.hourly.xp)
+                .thenComparing(order);
+        }
         eligible.sort(order);
+        boolean expanded = eligible.stream().anyMatch(row -> row.hourly != null);
+        int height = expanded ? XpResults.HOURLY_ROW_HEIGHT : XpResults.ROW_HEIGHT;
+        if (results.getFixedCellHeight() != height)
+        {
+            results.setFixedCellHeight(height);
+            trainingScroll.setPreferredSize(new Dimension(190, 6 * height + 2));
+            trainingScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 6 * height + 2));
+            trainingResults.revalidate();
+        }
         Row best = eligible.stream().filter(row -> Double.isFinite(row.result.gpPerXp))
             .max(Comparator.comparingDouble(row -> row.result.gpPerXp)).orElse(null);
         bestRecipe = best == null ? null : best.recipe;
@@ -804,20 +847,16 @@ final class HcCalcsPanel extends PluginPanel
         resetRunecraftPace.setEnabled(selected);
         if (!selected) return;
 
-        String prefix = runecraftPaceKey(recipe);
-        Double savedRate = config.getConfiguration(CONFIG_GROUP, prefix + "runsPerHour", double.class);
-        Integer savedEssence = config.getConfiguration(CONFIG_GROUP, prefix + "essencePerRun", int.class);
-        double defaultRate = recipe.runecraft.defaultRunsPerHour;
-        int defaultEssence = recipe.runecraft.defaultEssencePerRun(runecraftLoad().total);
-        boolean manualEssence = savedEssence != null && savedEssence >= 1 && savedEssence <= 1000;
+        RunecraftPace pace = runecraftPace(recipe);
         restoringRunecraftPace = true;
-        runsPerHour.setValue(savedRate != null && savedRate >= 0.1 && savedRate <= 3600 ? savedRate : defaultRate);
-        essencePerRun.setValue(manualEssence ? savedEssence : defaultEssence);
+        runsPerHour.setValue(pace.runsPerHour);
+        essencePerRun.setValue(pace.essence);
         restoringRunecraftPace = false;
-        autoEssencePerRun.setEnabled(manualEssence);
-        essencePerRun.setToolTipText((manualEssence ? "Manual value. Auto estimates " : "Estimated capacity is ")
-            + defaultEssence + " essence per trip.");
-        runsPerHour.setToolTipText("Estimated starting pace: " + fmt(defaultRate) + " full trips per hour.");
+        autoEssencePerRun.setEnabled(pace.manualEssence);
+        essencePerRun.setToolTipText((pace.manualEssence ? "Manual value. Auto estimates " : "Estimated capacity is ")
+            + pace.defaultEssence + " essence per trip.");
+        runsPerHour.setToolTipText("Estimated starting pace: " + fmt(recipe.runecraft.defaultRunsPerHour)
+            + " full trips per hour.");
     }
 
     private void rememberRunecraftPace(String setting, Object value)
@@ -825,7 +864,41 @@ final class HcCalcsPanel extends PluginPanel
         Row row = results.getSelectedValue();
         if (restoringRunecraftPace || row == null || row.recipe.runecraft == null) return;
         remember(runecraftPaceKey(row.recipe) + setting, value);
-        showDetails();
+        renderRows();
+    }
+
+    private HourlyEstimate hourlyEstimate(Recipe recipe, Result result, int essencePerUse)
+    {
+        if (recipe.runecraft != null)
+        {
+            RunecraftPace pace = runecraftPace(recipe);
+            RunecraftHourly hourly = TrainingCalculator.runecraftHourly(recipe, result, essencePerUse,
+                pace.essence, pace.runsPerHour);
+            return new HourlyEstimate(hourly.xp, hourly.buyCost, hourly.profit,
+                fmt(pace.runsPerHour) + " runs/h × " + pace.essence + " essence per run");
+        }
+        // Planning rates based on OSRS Wiki routes and normal training cadence.
+        if (recipe.tablet) return hourlyActions(recipe, result, 1_100, "1,100 tablets/h including banking");
+        if (recipe.boltEnchant) return hourlyActions(recipe, result, 2_000, "2,000 casts/h at autocast pace");
+        if (selectedSkill() == Skill.FLETCHING && "Darts".equals(recipe.category) && recipe.quantity == 10)
+            return hourlyActions(recipe, result, 1_800, "18,000 darts/h in batches of 10");
+        return null;
+    }
+
+    private static HourlyEstimate hourlyActions(Recipe recipe, Result result, int actions, String basis)
+    {
+        return new HourlyEstimate(recipe.xp * actions, result.cost * actions,
+            (result.netSale - result.cost) * actions, basis);
+    }
+
+    private RunecraftPace runecraftPace(Recipe recipe)
+    {
+        String prefix = runecraftPaceKey(recipe);
+        Double savedRuns = config.getConfiguration(CONFIG_GROUP, prefix + "runsPerHour", double.class);
+        Integer savedEssence = config.getConfiguration(CONFIG_GROUP, prefix + "essencePerRun", int.class);
+        double runs = savedRuns != null && savedRuns >= 0.1 && savedRuns <= 3600
+            ? savedRuns : recipe.runecraft.defaultRunsPerHour;
+        return new RunecraftPace(runs, savedEssence, recipe.runecraft.defaultEssencePerRun(runecraftLoad().total));
     }
 
     private static String runecraftPaceKey(Recipe recipe)
@@ -1001,6 +1074,40 @@ final class HcCalcsPanel extends PluginPanel
         panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height));
     }
 
+    private static JPanel calculatorBanner()
+    {
+        Image mascot = ImageUtil.loadImageResource(HcCalcsPanel.class, "/hc-calcs-welcome.png")
+            .getScaledInstance(32, 32, Image.SCALE_REPLICATE);
+        float textSize = 16f;
+        JLabel title = new JLabel("Hardcore Worlds");
+        title.setFont(title.getFont().deriveFont(Font.BOLD, textSize));
+        title.setForeground(XpResults.GOLD);
+        JLabel subtitle = new JLabel("Calculator");
+        subtitle.setFont(subtitle.getFont().deriveFont(Font.PLAIN, textSize));
+        subtitle.setForeground(new Color(231, 220, 200));
+
+        JPanel text = new JPanel();
+        text.setOpaque(false);
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        text.add(title);
+        text.add(subtitle);
+
+        JPanel banner = new JPanel(new BorderLayout(8, 0));
+        banner.setBackground(new Color(48, 41, 31));
+        banner.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 3, 0, 0, XpResults.GOLD),
+            BorderFactory.createEmptyBorder(5, 6, 5, 6)));
+        banner.add(new JLabel(new ImageIcon(mascot)), BorderLayout.WEST);
+        banner.add(text, BorderLayout.CENTER);
+
+        JPanel wrapper = new JPanel(new BorderLayout());
+        wrapper.setOpaque(false);
+        wrapper.setBorder(BorderFactory.createEmptyBorder(4, 0, 7, 0));
+        wrapper.add(banner);
+        fitHeight(wrapper);
+        return wrapper;
+    }
+
     static void spaceHeaderRow(JPanel row, int gapAfter)
     {
         row.setBorder(BorderFactory.createEmptyBorder(0, 0, gapAfter, 0));
@@ -1037,11 +1144,29 @@ final class HcCalcsPanel extends PluginPanel
     {
         final Recipe recipe;
         final Result result;
+        final HourlyEstimate hourly;
 
-        Row(Recipe recipe, Result result)
+        Row(Recipe recipe, Result result, HourlyEstimate hourly)
         {
             this.recipe = recipe;
             this.result = result;
+            this.hourly = hourly;
+        }
+    }
+
+    private static final class RunecraftPace
+    {
+        final double runsPerHour;
+        final int essence;
+        final int defaultEssence;
+        final boolean manualEssence;
+
+        RunecraftPace(double runsPerHour, Integer savedEssence, int defaultEssence)
+        {
+            this.runsPerHour = runsPerHour;
+            this.defaultEssence = defaultEssence;
+            manualEssence = savedEssence != null && savedEssence >= 1 && savedEssence <= 1000;
+            essence = manualEssence ? savedEssence : defaultEssence;
         }
     }
 }
