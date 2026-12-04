@@ -38,6 +38,9 @@ final class UtilityChecks
             && XpResults.rate(0).equals("0gp") && XpResults.rate(Double.NaN).equals("—"), "Signed GP/XP formatting");
         require(XpResults.rate(-12.3456).equals("+12.3gp") && XpResults.rate(0.004).equals("-<0.1gp"),
             "GP/XP display has at most one decimal");
+        require(XpResults.tripProfit(100_000).equals("+100k") && XpResults.tripProfit(-24_800).equals("-25k")
+            && XpResults.tripProfit(420.3).equals("+420gp") && XpResults.tripProfit(0).equals("0gp")
+            && XpResults.tripProfit(Double.NaN).equals("—"), "Trip profit uses signed whole GP or whole thousands");
         require(UtilityCalculator.fmt(1234.567).equals("1,234.6") && UtilityCalculator.fmt(32).equals("32")
             && UtilityCalculator.percent(0.123456).equals("12.3%") && UtilityCalculator.fmt(0.02).equals("<0.1"),
             "Amounts and percentages share one-decimal display precision");
@@ -51,7 +54,8 @@ final class UtilityChecks
         String quotes = "{\"data\":{\"13469\":{\"high\":800},\"559\":{\"high\":10},\"561\":{\"high\":100}," +
             "\"566\":{\"high\":200},\"565\":{\"high\":250},\"557\":{\"high\":40},\"536\":{\"high\":3000}," +
             "\"1993\":{\"high\":30},\"28924\":{\"high\":500},\"5295\":{\"high\":400},\"21483\":{\"high\":500}," +
-            "\"227\":{\"high\":10},\"99\":{\"low\":2000},\"5324\":{\"high\":10},\"5458\":{\"high\":100},\"1965\":{\"low\":100}," +
+            "\"227\":{\"high\":10},\"99\":{\"low\":2000},\"5300\":{\"high\":550},\"3004\":{\"low\":2400}," +
+            "\"5324\":{\"high\":10},\"5458\":{\"high\":100},\"1965\":{\"low\":100}," +
             "\"249\":{\"high\":100},\"453\":{\"low\":200},\"10034\":{\"high\":450}," +
             "\"1\":{\"high\":500,\"highTime\":" + fresh + "},\"2\":{\"high\":100},\"3\":{\"high\":100}}}";
         MarketSnapshot prices = MarketSnapshot.read(new StringReader(quotes), now, false);
@@ -128,6 +132,14 @@ final class UtilityChecks
         close(find(farming.calculate(assumedFarm, market), "Ranarr").outputs.get(0).quantity(),
             find(farming.calculate(maxedFarm, market), "Ranarr").outputs.get(0).quantity(), "Farming and resurrection default to 99");
         close(ranarr.gpPerXp, (1006.6044992154586 - 17846.15039481387) / ranarr.xp, "Profitable Farming has negative GP/XP");
+        close(ranarr.profitPerTrip, (17846.15039481387 - 1006.6044992154586) * 6, "Trip profit covers all six patches");
+        require(ranarr.summary.contains("Profit per trip · +101k"), "Herb summary displays compact trip profit");
+        farm.input.put("category", "Herbs");
+        farm.input.put("sort", "Best GP/XP");
+        List<Row> herbs = farming.calculate(farm, market);
+        require(herbs.get(0).name.equals("Snapdragon") && herbs.get(1).name.equals("Ranarr")
+            && herbs.get(1).gpPerXp < herbs.get(0).gpPerXp && !Double.isFinite(herbs.get(2).profitPerTrip),
+            "Herbs rank by trip profit despite a saved XP sort, with missing quotes last");
         farm.input.put("minXp", 400.0);
         require(farming.calculate(farm, market).stream().noneMatch(row -> row.name.equals("Ranarr")), "Farming minimum XP");
 

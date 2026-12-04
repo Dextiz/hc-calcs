@@ -72,6 +72,7 @@ final class UtilityPanel extends JPanel
     private Market market;
     private boolean kingdomRecommendationRequested;
     private boolean filtersOpen;
+    private boolean herbProfitView;
     private CombatLoadout combatLoadout;
     private Row bestRow;
 
@@ -114,8 +115,10 @@ final class UtilityPanel extends JPanel
                 return resultCell.render(list, row.label, "", null, false, selected, focused);
             String name = row.label.startsWith("★ ") ? "★ " + row.name : row.name;
             String xpText = Double.isFinite(row.xp) ? UtilityCalculator.fmt(row.xp) + " XP" : "XP unavailable";
-            return resultCell.render(list, name, "Lvl " + row.level + "  ·  " + xpText, row.gpPerXp,
-                row == bestRow, selected, focused);
+            String subtitle = "Lvl " + row.level + "  ·  " + xpText;
+            return herbProfitView
+                ? resultCell.renderProfitPerTrip(list, name, subtitle, row.profitPerTrip, row == bestRow, selected, focused)
+                : resultCell.render(list, name, subtitle, row.gpPerXp, row == bestRow, selected, focused);
         });
         scroll = new JScrollPane(results, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
             JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -247,6 +250,7 @@ final class UtilityPanel extends JPanel
     private void changed(Field field, Object value)
     {
         config.setConfiguration("hccalcs", calculator.id + "." + field.id, value.toString());
+        if (calculator instanceof FarmingCalculator && field.id.equals("category")) buildForm();
         onChange.run();
     }
 
@@ -258,9 +262,10 @@ final class UtilityPanel extends JPanel
         combatTarget.removeAll();
         farmingSetup.clear();
         Values values = values();
+        boolean herbs = calculator instanceof FarmingCalculator && FarmingCalculator.isHerbs(values);
         for (Field field : calculator.fields)
         {
-            if (field.label.isEmpty())
+            if (field.label.isEmpty() || herbs && field.id.equals("sort"))
             {
                 continue;
             }
@@ -359,8 +364,11 @@ final class UtilityPanel extends JPanel
         Row previous = keepSelection ? selected() : null;
         Values values = values();
         if (calculator instanceof FarmingCalculator) farmingSetup.update(values, setupButton.isSelected());
+        herbProfitView = calculator instanceof FarmingCalculator && FarmingCalculator.isHerbs(values);
         boolean showXp = calculator.showsXp(values);
         quickFilters.setVisible(filtersOpen && showXp);
+        rateHeader.setText(herbProfitView ? XpResults.PROFIT_PER_TRIP : XpResults.RATE);
+        rateHeader.setToolTipText(herbProfitView ? XpResults.PROFIT_PER_TRIP_HINT : XpResults.RATE_HINT);
         rateHeader.setVisible(showXp);
         results.setFixedCellHeight(showXp ? XpResults.ROW_HEIGHT : 26);
         List<Row> available = calculator instanceof CombatCalculator && combatLoadout != null
@@ -369,8 +377,12 @@ final class UtilityPanel extends JPanel
             && (!values.levels.containsKey(Skill.MAGIC) || !values.levels.containsKey(Skill.RANGED));
         count.setVisible(available.isEmpty() || assumedCombat);
         count.setText(available.isEmpty() ? "No matching results" : "Auto uses 99");
-        bestRow = showXp ? available.stream().filter(row -> row.gpPerXp != null && Double.isFinite(row.gpPerXp))
-            .min(UtilityCalculator.bestXpOrder()).orElse(null) : null;
+        bestRow = null;
+        if (herbProfitView)
+            bestRow = available.stream().filter(row -> Double.isFinite(row.profitPerTrip)).findFirst().orElse(null);
+        else if (showXp)
+            bestRow = available.stream().filter(row -> row.gpPerXp != null && Double.isFinite(row.gpPerXp))
+                .min(UtilityCalculator.bestXpOrder()).orElse(null);
         rows.clear();
         rows.addAll(available);
         for (int index = 0; index < available.size(); index++)

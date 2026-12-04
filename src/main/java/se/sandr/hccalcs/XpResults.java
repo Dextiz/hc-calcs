@@ -15,6 +15,8 @@ final class XpResults
 {
     static final String RATE = "GP/XP";
     static final String RATE_HINT = "Net GP per XP. Positive means profit. Negative means cost.";
+    static final String PROFIT_PER_TRIP = "Profit per trip";
+    static final String PROFIT_PER_TRIP_HINT = "Expected net GP across your selected herb patches.";
     static final int ROW_HEIGHT = 39;
     static final int LIST_HEIGHT = ROW_HEIGHT * 6 + 2;
     static final int HOURLY_ROW_HEIGHT = 53;
@@ -81,6 +83,16 @@ final class XpResults
         return costPerXp < 0 ? PROFIT : COST;
     }
 
+    static String tripProfit(double profit)
+    {
+        if (!Double.isFinite(profit)) return "—";
+        double magnitude = Math.abs(profit);
+        long gp = Math.round(magnitude);
+        if (gp == 0) return "0gp";
+        String amount = gp >= 1_000 ? Math.round(magnitude / 1_000) + "k" : gp + "gp";
+        return (profit > 0 ? "+" : "-") + amount;
+    }
+
     static JLabel rateHeader()
     {
         JLabel label = new JLabel(RATE, SwingConstants.RIGHT);
@@ -124,24 +136,37 @@ final class XpResults
         Cell render(JList<?> list, String title, String meta, Double gpPerXp, boolean best, boolean selected, boolean focused,
             HourlyEstimate hourly)
         {
+            return render(list, title, meta, gpPerXp, gpPerXp == null ? "" : rate(gpPerXp), RATE, best, selected,
+                focused, hourly);
+        }
+
+        Cell renderProfitPerTrip(JList<?> list, String title, String meta, double profit, boolean best, boolean selected,
+            boolean focused)
+        {
+            return render(list, title, meta, -profit, tripProfit(profit), PROFIT_PER_TRIP, best, selected, focused, null);
+        }
+
+        private Cell render(JList<?> list, String title, String meta, Double cost, String displayedAmount, String metric,
+            boolean best, boolean selected, boolean focused, HourlyEstimate hourly)
+        {
             String xpHour = hourly == null ? null : compactXp(hourly.xp);
             name.setText(title);
             subtitle.setText(best ? "Best · " + meta : meta);
             subtitle.setVisible(!meta.isEmpty());
             hourlyLine.setText(xpHour == null ? "" : "Avg. XP/h " + xpHour);
             hourlyLine.setVisible(xpHour != null);
-            value.setText(gpPerXp == null ? "" : rate(gpPerXp));
-            value.setVisible(gpPerXp != null);
+            value.setText(displayedAmount);
+            value.setVisible(cost != null);
             setBackground(selected ? list.getSelectionBackground() : list.getBackground());
             Color foreground = selected ? list.getSelectionForeground() : list.getForeground();
             name.setForeground(foreground);
             subtitle.setForeground(best ? GOLD : foreground);
-            value.setForeground(gpPerXp == null ? foreground : rateColor(gpPerXp, foreground));
+            value.setForeground(cost == null ? foreground : rateColor(cost, foreground));
             setBorder(BorderFactory.createCompoundBorder(focused ? UIManager.getBorder("List.focusCellHighlightBorder")
                 : BorderFactory.createEmptyBorder(1, 1, 1, 1), BorderFactory.createEmptyBorder(3, 4, 3, 4)));
-            String description = title + (gpPerXp == null ? "" : " · " + rate(gpPerXp) + " " + RATE);
+            String description = title + (cost == null ? "" : " · " + displayedAmount + " " + metric);
             setToolTipText(hourly == null ? description : hourlyTooltip(description, hourly));
-            getAccessibleContext().setAccessibleName((best ? "Best GP/XP · " : "")
+            getAccessibleContext().setAccessibleName((best ? "Best " + metric + " · " : "")
                 + (meta.isEmpty() ? description : description + " · " + meta)
                 + (xpHour == null ? "" : " · Estimated " + xpHour + " XP/h"));
             return this;

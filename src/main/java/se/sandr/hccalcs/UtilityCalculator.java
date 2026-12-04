@@ -275,6 +275,7 @@ abstract class UtilityCalculator
         double xp = UNKNOWN;
         double score = UNKNOWN;
         double cost = UNKNOWN;
+        double profitPerTrip = UNKNOWN;
         Double gpPerXp;
         int itemId;
 

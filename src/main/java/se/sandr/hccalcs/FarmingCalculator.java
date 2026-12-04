@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -17,6 +18,7 @@ import se.sandr.hccalcs.RecipeCatalog.Item;
 
 final class FarmingCalculator extends UtilityCalculator
 {
+    static final Comparator<Row> PROFIT_PER_TRIP_ORDER = metric(row -> row.profitPerTrip, true);
     private static final String[] PROTECTED = {"fortis", "harmony", "hosidius", "trollheim", "weiss"};
     private static final String[] RUNE_NAMES = {"Soul rune", "Nature rune", "Blood rune", "Earth rune"};
     private final JsonObject data;
@@ -54,6 +56,8 @@ final class FarmingCalculator extends UtilityCalculator
 
     @Override
     boolean volumeNeeded(Values values) { return values.integer("volume") > 0; }
+
+    static boolean isHerbs(Values values) { return values.text("category").equals("Herbs"); }
 
     @Override
     List<Row> calculate(Values values, Market market)
@@ -93,24 +97,26 @@ final class FarmingCalculator extends UtilityCalculator
                 + (plan.outputs.isEmpty() ? "" : "\nHarvest sale\n" + itemLines(plan.outputs, market::sell));
             Row row = new Row(name, required + "  " + name + " · " + gp(profit), detail, plan.outputs)
                 .training(required, plan.xp, gpPerXp, cost).rate(-gpPerXp);
+            if (herb) row.profitPerTrip = profit * plan.patches;
             long actions = goalActions(values, required, plan.xp);
             if (actions > 0) row.goal = new TrainingCalculator.Goal(actions, cost * actions, -profit * actions);
-            row.summary = farmSummary(plan, herb, profit);
+            row.summary = farmSummary(plan, herb, profit, row.profitPerTrip);
             if (!herb && !crop.get("product").isJsonNull()) row.itemId = seed.id();
             rows.add(row);
         }
-        rows.sort(trainingOrder(values));
+        rows.sort(isHerbs(values) ? PROFIT_PER_TRIP_ORDER : trainingOrder(values));
         return rows;
     }
 
-    private static String farmSummary(CropPlan plan, boolean herb, double profit)
+    private static String farmSummary(CropPlan plan, boolean herb, double profit, double profitPerTrip)
     {
         if (herb && !Double.isFinite(plan.quantity)) return "Check herb patches and Resurrect Crops in Setup.";
         StringBuilder summary = new StringBuilder(signedGp(profit)).append("/patch");
         if (!plan.outputs.isEmpty() && Double.isFinite(plan.quantity))
             summary.append(" · ").append(fmt(plan.quantity)).append(herb ? " herbs" : " harvest");
-        if (herb && plan.patches > 1)
-            summary.append("\n").append(signedGp(profit * plan.patches)).append("/run · ").append(plan.patches).append(" patches");
+        if (herb)
+            summary.append("\n").append(XpResults.PROFIT_PER_TRIP).append(" · ").append(XpResults.tripProfit(profitPerTrip))
+                .append(" · ").append(plan.patches).append(plan.patches == 1 ? " patch" : " patches");
         return summary.toString();
     }
 
