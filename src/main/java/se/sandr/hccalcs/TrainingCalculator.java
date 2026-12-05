@@ -248,7 +248,7 @@ final class TrainingCalculator
 
     static Goal goal(Recipe recipe, Result result, Settings settings, Integer level, Integer currentXp, int target)
     {
-        if (recipe.plankComparison || level == null || target <= level || level < recipe.level || recipe.xp <= 0)
+        if (level == null || target <= level || level < recipe.level || recipe.xp <= 0)
         {
             return null;
         }

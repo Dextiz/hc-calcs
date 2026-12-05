@@ -787,7 +787,7 @@ final class HcCalcsPanel extends PluginPanel
             summary.append("Excludes Blast Furnace fees.\n");
         }
         int target = progressInput.target();
-        if (target > 0 && !recipe.plankComparison)
+        if (target > 0)
         {
             SkillProgress progress = currentProgress();
             int magic = levels.getOrDefault(Skill.MAGIC, UtilityCalculator.DEFAULT_LEVEL);
@@ -795,7 +795,8 @@ final class HcCalcsPanel extends PluginPanel
             Goal plan = magicLocked ? null : TrainingCalculator.goal(recipe, result, trainingSettings(), progress.level, progress.xp, target);
             String unavailable = magicLocked ? "Requires " + recipe.runecraft.magicLevel + " Magic"
                 : recipe.level > progress.level ? "Requires level " + recipe.level : "Estimate unavailable";
-            String unit = runecraft ? "Essence" : recipe.boltEnchant ? "Casts" : recipe.tablet ? "Tablets"
+            String unit = recipe.plankComparison ? "Planks" : runecraft ? "Essence"
+                : recipe.boltEnchant ? "Casts" : recipe.tablet ? "Tablets"
                 : recipe.range == null ? "Actions" : "Attempts";
             goalResult.showEstimate(progress.level, target, plan, unit, unavailable);
         }

@@ -53,6 +53,7 @@ final class UtilityChecks
         long day = now.truncatedTo(ChronoUnit.DAYS).minus(1, ChronoUnit.DAYS).getEpochSecond();
         String quotes = "{\"data\":{\"13469\":{\"high\":800},\"559\":{\"high\":10},\"561\":{\"high\":100}," +
             "\"566\":{\"high\":200},\"565\":{\"high\":250},\"557\":{\"high\":40},\"536\":{\"high\":3000}," +
+            "\"21880\":{\"high\":360},\"25775\":{\"high\":500}," +
             "\"1993\":{\"high\":30},\"28924\":{\"high\":500},\"5295\":{\"high\":400},\"21483\":{\"high\":500}," +
             "\"227\":{\"high\":10},\"99\":{\"low\":2000},\"5300\":{\"high\":550},\"3004\":{\"low\":2400}," +
             "\"5324\":{\"high\":10},\"5458\":{\"high\":100},\"1965\":{\"low\":100}," +
@@ -98,6 +99,9 @@ final class UtilityChecks
         require(prayer.calculate(manualMagic, market).size() == 7, "A manual level takes priority over the game level");
         close(find(unlocked, "Ensouled dog head").cost, 1340, "Adept reanimation rune cost");
         close(find(unlocked, "Ensouled dog head").gpPerXp, 1340.0 / 520, "Prayer displays cost per XP");
+        verifyPrayerMagicGoal(prayer, market, "ensouled", "Ensouled dog head", 41, 1340);
+        verifyPrayerMagicGoal(prayer, market, "demonic", "Abyssal ashes", 84, 1060);
+        verifyPrayerMagicGoal(prayer, market, "sinister", "Dragon bones", 92, 3610);
         heads.input.put("minXp", 810.0);
         require(prayer.calculate(heads, market).stream().allMatch(row -> row.xp >= 810), "Prayer minimum XP");
         Values sunfire = settings(prayer, Map.of("method", "sunfire", "goal", 60, "volume", 0),
@@ -274,6 +278,22 @@ final class UtilityChecks
         require(loadout.magicPrayer.equals("augury") && loadout.rangedPrayer.equals("rigour") && loadout.salve.equals("ei"),
             "Import reads active prayers and worn Salve");
         return loadout;
+    }
+
+    private static void verifyPrayerMagicGoal(UtilityCalculator prayer, Market market, String method, String name,
+        int requiredMagic, double expectedCost)
+    {
+        Map<Skill, Integer> experience = Map.of(Skill.PRAYER, Experience.getXpForLevel(60) - 100);
+        Values options = settings(prayer, Map.of("method", method, "goal", 60, "onlyMagic", false, "volume", 0),
+            Map.of(Skill.PRAYER, 59, Skill.MAGIC, requiredMagic - 1), experience);
+        Row locked = find(prayer.calculate(options, market), name);
+        require(locked.goal == null && ("Requires " + requiredMagic + " Magic").equals(locked.goalBlocker),
+            name + " shows the Magic requirement instead of a goal cost");
+        options.input.put("magic", requiredMagic);
+        Row unlocked = find(prayer.calculate(options, market), name);
+        require(unlocked.goalBlocker == null && unlocked.goal != null && unlocked.goal.attempts == 1,
+            name + " shows the goal at the exact Magic requirement, including a manual override");
+        close(unlocked.goal.net, expectedCost, name + " goal cost");
     }
 
     private static Values settings(UtilityCalculator calculator, Map<String, ?> overrides,

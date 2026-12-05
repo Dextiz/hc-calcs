@@ -267,6 +267,7 @@ abstract class UtilityCalculator
     {
         String summary = "";
         Goal goal;
+        String goalBlocker;
         final String name;
         final String label;
         final String detail;

@@ -5,12 +5,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import net.runelite.api.Skill;
 import se.sandr.hccalcs.RecipeCatalog.Item;
 
 final class PrayerCalculator extends UtilityCalculator
 {
+    private static final int DEMONIC_OFFERING_MAGIC = 84;
+    private static final int SINISTER_OFFERING_MAGIC = 92;
     private final JsonObject data;
 
     PrayerCalculator(JsonObject data)
@@ -53,7 +54,7 @@ final class PrayerCalculator extends UtilityCalculator
                     JsonArray entry = array(head);
                     String name = "Ensouled " + s(entry, 1) + " head";
                     add(rows, values, market, item((int) n(entry, 0), name, 1), 1, n(entry, 2), runes,
-                        method, 0, s(spell, "name") + " · " + requirement + " Magic\n");
+                        method, 0, requirement, s(spell, "name") + " · " + requirement + " Magic\n");
                 }
             }
         }
@@ -65,9 +66,10 @@ final class PrayerCalculator extends UtilityCalculator
                 {
                     JsonArray ash = array(element);
                     boolean demonic = method.equals("demonic");
+                    int requiredMagic = demonic ? DEMONIC_OFFERING_MAGIC : 0;
                     add(rows, values, market, item((int) n(ash, 0), s(ash, 1), 1), 1,
                         n(ash, 2) * (demonic ? 3 : 1), demonic ? offering(566, "Soul rune") : List.of(),
-                        method, 0, demonic ? "Requires 84 Magic and A Kingdom Divided\n" : "");
+                        method, 0, requiredMagic, demonic ? offeringRequirement(requiredMagic) : "");
                 }
             }
             if (!method.equals("demonic"))
@@ -78,6 +80,7 @@ final class PrayerCalculator extends UtilityCalculator
                     List<Item> extra = new ArrayList<>();
                     int level = (int) n(bone, 2);
                     int shards = 0;
+                    int requiredMagic = 0;
                     double xp;
                     String note = "";
                     switch (method)
@@ -88,7 +91,8 @@ final class PrayerCalculator extends UtilityCalculator
                         case "sinister":
                             xp = 3 * n(bone, 3);
                             extra = offering(565, "Blood rune");
-                            note = "Requires 92 Magic and A Kingdom Divided\n";
+                            requiredMagic = SINISTER_OFFERING_MAGIC;
+                            note = offeringRequirement(requiredMagic);
                             break;
                         case "wine":
                         case "sunfire":
@@ -102,7 +106,8 @@ final class PrayerCalculator extends UtilityCalculator
                         default: xp = n(bone, 3);
                     }
                     if (xp > 0)
-                        add(rows, values, market, item((int) n(bone, 0), s(bone, 1), 1), level, xp, extra, method, shards, note);
+                        add(rows, values, market, item((int) n(bone, 0), s(bone, 1), 1), level, xp, extra,
+                            method, shards, requiredMagic, note);
                 }
             }
         }
@@ -111,7 +116,7 @@ final class PrayerCalculator extends UtilityCalculator
     }
 
     private void add(List<Row> rows, Values values, Market market, Item remains, int level,
-        double xp, List<Item> extra, String method, int shards, String note)
+        double xp, List<Item> extra, String method, int shards, int requiredMagic, String note)
     {
         List<Item> supplies = new ArrayList<>(extra);
         supplies.add(0, remains);
@@ -123,7 +128,9 @@ final class PrayerCalculator extends UtilityCalculator
             + "\n" + itemLines(supplies, market::buy);
         Row row = new Row(remains.name(), remains.name(), detail, List.of())
             .training(level, xp, -cost / xp, cost).rate(cost / xp);
-        long actions = goalActions(values, level, xp);
+        if (values.level(Skill.MAGIC, "magic") < requiredMagic)
+            row.goalBlocker = "Requires " + requiredMagic + " Magic";
+        long actions = row.goalBlocker == null ? goalActions(values, level, xp) : 0;
         if (actions > 0)
         {
             double total = market.buy(remains.id()) * actions;
@@ -147,5 +154,10 @@ final class PrayerCalculator extends UtilityCalculator
     private static List<Item> offering(int id, String rune)
     {
         return List.of(item(id, rune, 1.0 / 3), item(21880, "Wrath rune", 1.0 / 3));
+    }
+
+    private static String offeringRequirement(int magic)
+    {
+        return "Requires " + magic + " Magic and A Kingdom Divided\n";
     }
 }

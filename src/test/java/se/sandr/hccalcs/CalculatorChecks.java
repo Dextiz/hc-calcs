@@ -123,13 +123,20 @@ public final class CalculatorChecks
     {
         require(catalog.rows.stream().filter(row -> row.plankComparison).count() == 7, "Seven plank comparisons");
         require(catalog.rows.stream().filter(row -> !row.plankComparison).count() == 23, "Construction training methods");
-        MarketSnapshot prices = snapshot("{\"8778\":{\"high\":600},\"31432\":{\"high\":3400}," +
+        MarketSnapshot prices = snapshot("{\"8778\":{\"high\":600},\"8782\":{\"high\":2540},\"31432\":{\"high\":3400}," +
             "\"4823\":{\"high\":100},\"1941\":{\"high\":20},\"31976\":{\"low\":2500}}", now);
         Settings settings = new Settings(Amulet.NONE, false, Kitchen.RANGE, false);
         Recipe plank = find(catalog, "Oak plank");
         Result plankRate = TrainingCalculator.calculate(plank, catalog.taxExempt, settings, 33, prices, Map.of());
         close(plankRate.gpPerXp, -10, "Oak plank price per XP");
-        require(TrainingCalculator.goal(plank, plankRate, settings, 33, 18_247, 34) == null, "Planks are just a comparison");
+        Recipe mahogany = find(catalog, "Mahogany plank");
+        Result mahoganyRate = TrainingCalculator.calculate(mahogany, catalog.taxExempt, settings, 51, prices, Map.of());
+        Goal plankGoal = TrainingCalculator.goal(mahogany, mahoganyRate, settings, 51, null, 60);
+        require(plankGoal != null && plankGoal.attempts == 1156, "Compare planks estimates whole planks for level 51 to 60");
+        close(plankGoal.gross, 2_936_240, "Compare planks shows total buy cost");
+        close(plankGoal.net, plankGoal.gross, "Compare planks has no resale");
+        Goal exactPlankGoal = TrainingCalculator.goal(mahogany, mahoganyRate, settings, 59, Experience.getXpForLevel(60) - 141, 60);
+        require(exactPlankGoal != null && exactPlankGoal.attempts == 2, "Compare planks uses exact XP when available");
 
         Recipe larder = find(catalog, "Oak larder");
         Result build = TrainingCalculator.calculate(larder, catalog.taxExempt, settings, 33, prices, Map.of());

@@ -459,8 +459,9 @@ final class UtilityPanel extends JPanel
         if (show && calculator.hasTrainingProgress())
         {
             int current = values.trainingProgress(calculator.skill).level;
-            goalResult.showEstimate(current, values.integer("goal"), row.goal, farming ? "Patches" : "Actions",
-                current < row.level ? "Requires level " + row.level : "Estimate unavailable");
+            String unavailable = row.goalBlocker != null ? row.goalBlocker
+                : current < row.level ? "Requires level " + row.level : "Estimate unavailable";
+            goalResult.showEstimate(current, values.integer("goal"), row.goal, farming ? "Patches" : "Actions", unavailable);
         }
         else goalResult.setVisible(false);
         rowActions.setVisible(show || farming);
